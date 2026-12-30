@@ -2,11 +2,12 @@ import { generateImage, tool } from "ai";
 import { z } from "zod";
 import { MODEL_ID, imageModel, webSearchTool } from "@/lib/model";
 import { czas, kalkulator, notatki, pobrano, pogoda, swieta, waluty, wikipedia } from "@/lib/narzedzia";
+import { zapiszProfil } from "@/lib/profil";
 
 // ============================================================
 // NARZĘDZIA AGENTA.
 // Model sam decyduje, którego użyć — na podstawie opisu (description).
-// Narzędzia z danymi (pogoda, waluty itd.) są w lib/narzedzia.ts.
+// Narzędzia z danymi (pogoda, waluty itd.) są w lib/narzedzia.ts, a pamięć o użytkowniku w lib/profil.ts.
 // Nowe narzędzie dopisz do listy na dole, a jego etykietę w app/components/Chat.tsx.
 // ============================================================
 
@@ -72,6 +73,7 @@ const tools = {
   kalkulator,
   czas,
   notatki,
+  zapiszProfil,
 };
 
 // Zmienne, bez których aplikacja nie działa. Sprawdzamy tylko, czy są — wartości nigdy nie zwracamy.

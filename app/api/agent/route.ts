@@ -12,7 +12,8 @@ import {
   type UIMessage,
 } from "ai";
 import { chatModel, isModelConfigured } from "@/lib/model";
-import { ANALYSIS_INSTRUCTIONS, INSTRUCTIONS, LAST_STEP_RULES, analysisSchema } from "@/lib/persona";
+import { ANALYSIS_INSTRUCTIONS, INSTRUCTIONS, LAST_STEP_RULES, analysisSchema, profileInstructions } from "@/lib/persona";
+import { loadProfile } from "@/lib/profil";
 import {
   deleteConversation,
   messageText,
@@ -69,17 +70,25 @@ async function chat(messages: UIMessage<AgentMetadata>[] | undefined, requestedI
   }
   const pytanie = { id: question.id, tekst: messageText(question), czas: new Date() };
 
-  // Pierwsza wiadomość zakłada rozmowę w bazie. Gdy baza nie działa, czat i tak odpowiada, tylko bez zapisu.
-  const conversation = await openConversation(requestedId, pytanie.tekst).catch((error) => {
-    console.error("Zakładanie rozmowy:", error);
-    return null;
-  });
+  // Pierwsza wiadomość zakłada rozmowę w bazie, a profil użytkownika trafia do instrukcji agenta.
+  // Gdy baza nie działa, czat i tak odpowiada, tylko bez zapisu i bez profilu.
+  const [conversation, profile] = await Promise.all([
+    openConversation(requestedId, pytanie.tekst).catch((error) => {
+      console.error("Zakładanie rozmowy:", error);
+      return null;
+    }),
+    loadProfile().catch((error) => {
+      console.error("Wczytywanie profilu:", error);
+      return null;
+    }),
+  ]);
+  const instructions = [INSTRUCTIONS, profileInstructions(profile)].filter(Boolean).join("\n\n");
 
   // 2. Wysyłamy rozmowę do modelu. Model może wykonać kilka kroków:
   //    użyć narzędzia, przeczytać wynik i dopiero wtedy odpowiedzieć.
   const result = streamText({
     model: chatModel(),
-    instructions: INSTRUCTIONS,
+    instructions,
     messages: await convertToModelMessages(messages, { tools: agentTools }),
     tools: agentTools,
     stopWhen: isStepCount(MAX_STEPS),
@@ -87,7 +96,7 @@ async function chat(messages: UIMessage<AgentMetadata>[] | undefined, requestedI
     // Kroki są numerowane od zera.
     prepareStep: ({ stepNumber }) =>
       stepNumber === MAX_STEPS - 1
-        ? { toolChoice: "none", instructions: `${INSTRUCTIONS}\n\n${LAST_STEP_RULES}` }
+        ? { toolChoice: "none", instructions: `${instructions}\n\n${LAST_STEP_RULES}` }
         : undefined,
   });
 

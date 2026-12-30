@@ -467,7 +467,7 @@ const memory = globalThis as typeof globalThis & { notatkiAgenta?: Note[] };
 
 export const notatki = tool({
   description:
-    "Zapisuje notatkę albo pokazuje zapisane notatki. Użyj „zapisz”, tylko gdy użytkownik prosi o zapisanie lub zapamiętanie, " +
+    "Zapisuje notatkę albo pokazuje zapisane notatki. Użyj „zapisz”, tylko gdy użytkownik prosi o zapisanie notatki. Fakty o samym użytkowniku zapisuje zapiszProfil, nie to narzędzie. " +
     "a „pokaz”, gdy pyta, co jest zapisane. Notatki znikają po restarcie serwera i nie wolno w nich trzymać haseł ani numerów dokumentów.",
   inputSchema: z.object({
     akcja: z.enum(["zapisz", "pokaz"]),

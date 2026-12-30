@@ -38,6 +38,7 @@ const TOOL_LABELS: Record<string, string> = {
   kalkulator: "🧮 kalkulator",
   czas: "🕒 czas",
   notatki: "📝 notatki",
+  zapiszProfil: "🧠 zapiszProfil",
   diagnostyka: "🩺 diagnostyka",
 };
 
