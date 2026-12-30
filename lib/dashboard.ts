@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SourceGroup } from "@/lib/zrodla";
 
 // Wspólny opis kart dashboardu: używa go serwer (lib/karty.ts) i przeglądarka.
 
@@ -73,7 +74,7 @@ export function describeCity({ miasto, kraj, karty }: SummaryCity): string {
 // Hotele i restauracje pochodzą z wyszukiwarki, więc zawsze mają źródła.
 export type Stays = {
   tekst: string;
-  zrodla: { url: string; tytul: string }[];
+  zrodla: SourceGroup[];
   pobrano: string;
 };
 

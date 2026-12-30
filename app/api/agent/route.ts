@@ -1,17 +1,29 @@
+import { after } from "next/server";
 import {
   Output,
   convertToModelMessages,
   createUIMessageStreamResponse,
+  generateId,
   generateText,
   isStepCount,
   streamText,
   toUIMessageStream,
+  type StepResult,
   type UIMessage,
 } from "ai";
 import { chatModel, isModelConfigured } from "@/lib/model";
 import { ANALYSIS_INSTRUCTIONS, INSTRUCTIONS, LAST_STEP_RULES, analysisSchema } from "@/lib/persona";
+import {
+  deleteConversation,
+  messageText,
+  nameConversation,
+  openConversation,
+  parseId,
+  saveTurn,
+  withImageNotes,
+} from "@/lib/rozmowy";
 import { hasSession } from "@/lib/session";
-import { MAX_STEPS, agentTools, type AgentMetadata } from "@/lib/tools";
+import { MAX_STEPS, agentTools, type AgentMetadata, type ImageResult } from "@/lib/tools";
 
 export const maxDuration = 300; // plan wyjazdu to kilka wyszukiwań, więc trwa dłużej niż zwykła odpowiedź
 
@@ -31,12 +43,12 @@ export async function POST(req: Request) {
   }
 
   const body = await req.json().catch(() => null);
-  if (body?.mode === "chat") return chat(body.messages);
+  if (body?.mode === "chat") return chat(body.messages, parseId(body.rozmowa));
   if (body?.mode === "analyze") return analyze(body.text);
   return Response.json({ error: 'Nieznany tryb. Użyj mode: "chat" albo "analyze".' }, { status: 400 });
 }
 
-async function chat(messages: UIMessage[] | undefined) {
+async function chat(messages: UIMessage<AgentMetadata>[] | undefined, requestedId: number | null) {
   if (!Array.isArray(messages) || messages.length === 0) {
     return Response.json({ error: "Brak wiadomości." }, { status: 400 });
   }
@@ -50,6 +62,18 @@ async function chat(messages: UIMessage[] | undefined) {
   if (badFile) {
     return Response.json({ error: "Można dodać tylko zdjęcie jpg, png albo webp." }, { status: 400 });
   }
+
+  const question = messages[messages.length - 1];
+  if (question?.role !== "user" || typeof question.id !== "string" || !Array.isArray(question.parts)) {
+    return Response.json({ error: "Ostatnia wiadomość musi być od użytkownika." }, { status: 400 });
+  }
+  const pytanie = { id: question.id, tekst: messageText(question), czas: new Date() };
+
+  // Pierwsza wiadomość zakłada rozmowę w bazie. Gdy baza nie działa, czat i tak odpowiada, tylko bez zapisu.
+  const conversation = await openConversation(requestedId, pytanie.tekst).catch((error) => {
+    console.error("Zakładanie rozmowy:", error);
+    return null;
+  });
 
   // 2. Wysyłamy rozmowę do modelu. Model może wykonać kilka kroków:
   //    użyć narzędzia, przeczytać wynik i dopiero wtedy odpowiedzieć.
@@ -67,6 +91,16 @@ async function chat(messages: UIMessage[] | undefined) {
         : undefined,
   });
 
+  // Czytamy odpowiedź do końca także wtedy, gdy ktoś w trakcie zamknie albo odświeży stronę.
+  const answerId = generateId();
+  const finished = result.consumeStream({ onError: () => {} });
+  if (conversation) {
+    after(async () => {
+      await finished;
+      await saveAnswer(conversation, pytanie, answerId, result);
+    });
+  }
+
   let steps = 0;
 
   // 3. Odsyłamy odpowiedź kawałek po kawałku, razem ze źródłami i informacjami o odpowiedzi.
@@ -74,9 +108,12 @@ async function chat(messages: UIMessage[] | undefined) {
     stream: toUIMessageStream<typeof agentTools, UIMessage<AgentMetadata>>({
       stream: result.stream,
       tools: agentTools,
+      originalMessages: messages,
+      generateMessageId: () => answerId, // ten sam identyfikator w przeglądarce i w bazie
       sendSources: true,
       onError: () => "Model nie odpowiedział. Spróbuj ponownie za chwilę.",
       messageMetadata: ({ part }) => {
+        if (part.type === "start") return conversation ? { rozmowa: conversation.id } : { niezapisana: true };
         if (part.type === "finish-step") {
           steps += 1;
           return { model: part.response.modelId };
@@ -94,6 +131,34 @@ async function chat(messages: UIMessage[] | undefined) {
       },
     }),
   });
+}
+
+// Zapis po zakończeniu odpowiedzi: raz, pytanie i odpowiedź razem.
+async function saveAnswer(
+  conversation: { id: number; nowa: boolean },
+  pytanie: { id: string; tekst: string; czas: Date },
+  answerId: string,
+  result: { steps: PromiseLike<StepResult<typeof agentTools>[]>; finishReason: PromiseLike<string> },
+) {
+  try {
+    const answer = await Promise.all([result.steps, result.finishReason]).catch(() => null);
+    const steps = answer && answer[1] !== "error" ? answer[0] : [];
+    const images = steps
+      .flatMap((step) => step.toolResults)
+      .filter((item) => item.toolName === "generujObraz" && (item.output as ImageResult | undefined)?.image).length;
+    const tekst = withImageNotes(steps.map((step) => step.text.trim()).filter(Boolean).join("\n\n"), images);
+
+    // Model nie odpowiedział, więc nie zostawiamy w bazie pustej rozmowy.
+    if (!tekst) {
+      if (conversation.nowa) await deleteConversation(conversation.id);
+      return;
+    }
+    const turn = { pytanie, odpowiedz: { id: answerId, tekst, czas: new Date() } };
+    await saveTurn(conversation.id, turn);
+    if (conversation.nowa) await nameConversation(conversation.id, turn);
+  } catch (error) {
+    console.error("Zapis rozmowy:", error);
+  }
 }
 
 async function analyze(rawText: unknown) {

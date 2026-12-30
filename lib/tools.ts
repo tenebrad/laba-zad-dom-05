@@ -26,6 +26,8 @@ export type ImageResult = {
 export type AgentMetadata = {
   model?: string; // model, który faktycznie odpowiedział
   fetchedAt?: string; // data i godzina odpowiedzi (dla listy „Źródła”)
+  rozmowa?: number; // numer rozmowy w bazie
+  niezapisana?: boolean; // true, gdy baza nie odpowiedziała i rozmowa się nie zapisze
   stoppedAtLimit?: number; // limit kroków, jeśli agent do niego doszedł
 };
 

@@ -3,10 +3,11 @@ import { describeCity, summaryRequestSchema, type Stays } from "@/lib/dashboard"
 import { chatModel, isModelConfigured, webSearchTool } from "@/lib/model";
 import { STAYS_INSTRUCTIONS } from "@/lib/persona";
 import { hasSession } from "@/lib/session";
+import { groupSources, type Source } from "@/lib/zrodla";
 
 export const maxDuration = 60;
 
-const MAX_SOURCES = 8;
+const MAX_SOURCES = 5; // w każdej kategorii
 
 // Trzy hotele i trzy restauracje dla jednego miasta, znalezione wyszukiwarką.
 export async function POST(req: Request) {
@@ -31,15 +32,21 @@ export async function POST(req: Request) {
       tools: { wyszukiwanie: webSearchTool() },
       abortSignal: req.signal,
     });
-    const links = new Map<string, string>();
+    const links: Source[] = [];
     for (const source of sources) {
-      if (source.sourceType === "url" && /^https?:\/\//.test(source.url)) links.set(source.url, source.title || source.url);
+      if (source.sourceType === "url" && /^https?:\/\//.test(source.url)) {
+        links.push({
+          url: source.url,
+          tytul: source.title || source.url,
+          tresc: String(source.providerMetadata?.openrouter?.content ?? ""),
+        });
+      }
     }
     // Bez źródeł nazwy mogłyby być zmyślone, więc wolimy nie pokazać nic.
-    if (!text.trim() || links.size === 0) throw new Error("Brak odpowiedzi opartej na źródłach");
+    if (!text.trim() || links.length === 0) throw new Error("Brak odpowiedzi opartej na źródłach");
     return Response.json({
       tekst: text.trim().replace(/\n{2,}/g, "\n"),
-      zrodla: [...links].slice(0, MAX_SOURCES).map(([url, tytul]) => ({ url, tytul })),
+      zrodla: groupSources(links, MAX_SOURCES),
       pobrano: new Date().toLocaleString("pl-PL", { timeZone: "Europe/Warsaw", dateStyle: "short", timeStyle: "medium" }),
     } satisfies Stays);
   } catch {

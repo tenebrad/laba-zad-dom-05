@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CARDS, type Card, type CardId, type DashboardLine, type Stays, type Summary } from "@/lib/dashboard";
 import { PLACES } from "@/lib/miejsca";
 import Formatted from "./Formatted";
+import SourceList from "./SourceList";
 import ThemeSwitch from "./ThemeSwitch";
 
 type City = {
@@ -363,18 +364,7 @@ export default function Dashboard({ today }: { today: string }) {
                 <div className="stays">
                   <Formatted text={stays.stays.tekst} />
                   <p>Przed rezerwacją sprawdź ceny i wolne miejsca.</p>
-                  <p className="stays-sources">
-                    Źródła:{" "}
-                    {stays.stays.zrodla.map(({ url, tytul }, index) => (
-                      <Fragment key={url}>
-                        {index > 0 && ", "}
-                        <a href={url} target="_blank" rel="noreferrer">
-                          {tytul}
-                        </a>
-                      </Fragment>
-                    ))}
-                    . Pobrano: {stays.stays.pobrano}
-                  </p>
+                  <SourceList groups={stays.stays.zrodla} fetchedAt={stays.stays.pobrano} />
                 </div>
               )}
             </section>

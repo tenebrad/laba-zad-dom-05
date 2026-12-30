@@ -1,16 +1,18 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, getToolName, isToolUIPart, type FileUIPart, type UIMessage } from "ai";
 import type { AgentMetadata, ImageResult } from "@/lib/tools";
 import type { Place } from "@/lib/miejsca";
+import { groupSources } from "@/lib/zrodla";
 import CityIcon from "./CityIcon";
 import Formatted from "./Formatted";
 import Icon from "./Icon";
 import LogoutButton from "./LogoutButton";
 import { usePlaces } from "./PlacesProvider";
+import SourceList from "./SourceList";
 import ThemeSwitch from "./ThemeSwitch";
 
 type Analysis = {
@@ -51,6 +53,12 @@ const ALLOWED_IMAGES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_IMAGE_PROMPT = 500;
 
+// Numer rozmowy przychodzi z serwera razem z odpowiedzią, a przy wczytanych wiadomościach — z bazy.
+// Brak numeru oznacza nową rozmowę: serwer założy ją przy pierwszej wiadomości.
+function conversationOf(messages: AgentMessage[]): number | undefined {
+  return messages.findLast((message) => message.metadata?.rozmowa)?.metadata?.rozmowa;
+}
+
 // Rozmowa idzie do /api/agent w trybie "chat". Wygenerowanych obrazów nie odsyłamy
 // z powrotem na serwer — są duże, a modelowi wystarcza informacja, że obraz powstał.
 const transport = new DefaultChatTransport<AgentMessage>({
@@ -58,6 +66,7 @@ const transport = new DefaultChatTransport<AgentMessage>({
   prepareSendMessagesRequest: ({ messages }) => ({
     body: {
       mode: "chat",
+      rozmowa: conversationOf(messages),
       messages: messages.map((message) => ({
         ...message,
         parts: message.parts.map((part) =>
@@ -128,7 +137,15 @@ function Message({ message }: { message: AgentMessage }) {
   const isAssistant = message.role === "assistant";
   const steps = isAssistant ? toolSteps(message) : [];
   const limit = message.metadata?.stoppedAtLimit;
-  const sources = message.parts.filter((part) => part.type === "source-url");
+  const sources = groupSources(
+    message.parts
+      .filter((part) => part.type === "source-url")
+      .map(({ url, title, providerMetadata }) => ({
+        url,
+        tytul: title || url,
+        tresc: String(providerMetadata?.openrouter?.content ?? ""),
+      })),
+  );
   const hasText = message.parts.some((part) => part.type === "text" && part.text.trim());
   const hasContent = hasText || message.parts.some((part) => part.type === "tool-generujObraz");
 
@@ -186,21 +203,7 @@ function Message({ message }: { message: AgentMessage }) {
         <p className="muted">Nie mam odpowiedzi. Spróbuj zapytać inaczej.</p>
       )}
 
-      {sources.length > 0 && (
-        <div className="sources">
-          <strong>Źródła</strong>
-          <ul>
-            {sources.map((source) => (
-              <li key={source.sourceId}>
-                <a href={source.url} target="_blank" rel="noreferrer">
-                  {source.title || source.url}
-                </a>
-              </li>
-            ))}
-          </ul>
-          {message.metadata?.fetchedAt && <span className="small">pobrano: {message.metadata.fetchedAt}</span>}
-        </div>
-      )}
+      <SourceList groups={sources} fetchedAt={message.metadata?.fetchedAt} />
 
       {isAssistant && message.metadata?.model && <div className="small">model: {message.metadata.model}</div>}
     </div>
@@ -211,13 +214,17 @@ export default function Chat({
   botName,
   intro,
   imageSuggestions,
+  initialMessages,
+  loadFailed,
 }: {
   botName: string;
   intro: string;
   imageSuggestions: string[];
+  initialMessages: AgentMessage[];
+  loadFailed: boolean;
 }) {
   const places = usePlaces();
-  const { messages, sendMessage, status, error } = useChat<AgentMessage>({ transport });
+  const { messages, sendMessage, status, error } = useChat<AgentMessage>({ transport, messages: initialMessages });
   const [input, setInput] = useState("");
   const [photo, setPhoto] = useState<FileUIPart | null>(null);
   const [photoError, setPhotoError] = useState("");
@@ -230,6 +237,12 @@ export default function Chat({
   const [flightError, setFlightError] = useState("");
   const [locating, setLocating] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+
+  // Adres strony wskazuje otwartą rozmowę, więc odświeżenie wczyta właśnie ją.
+  const conversationId = conversationOf(messages);
+  useEffect(() => {
+    if (conversationId) window.history.replaceState(null, "", `/czat?rozmowa=${conversationId}`);
+  }, [conversationId]);
 
   // Gdy coś trwa, blokujemy przyciski, żeby nie wysłać zlecenia dwa razy.
   const busy = status === "submitted" || status === "streaming" || generating || locating !== "";
@@ -285,7 +298,7 @@ export default function Chat({
       km: data.km,
       link: flightLink(data.code, place.airport),
     });
-    sendMessage({ text: `Zaplanuj wyjazd: ${data.name} (${data.code}) → ${place.city}. Zacznij od najbliższego lotu.` });
+    sendMessage({ text: `Zaplanuj wyjazd: ${data.name} (${data.code}) → ${place.city}. Zacznij od najbliższych lotów.` });
   }
 
   async function generateImage() {
@@ -338,6 +351,12 @@ export default function Chat({
           <Link href="/">{botName}</Link>
         </h1>
         <div className="header-actions">
+          <Link className="button-link strong" href="/czat?nowa=1" prefetch={false}>
+            Nowa rozmowa
+          </Link>
+          <Link className="button-link" href="/history" prefetch={false}>
+            Historia
+          </Link>
           <Link className="button-link" href="/dashboard">
             Dashboard
           </Link>
@@ -383,6 +402,10 @@ export default function Chat({
         ))}
         {status === "submitted" && <div className="message assistant muted">Piszę…</div>}
         {generating && <div className="message assistant muted">Generuję obraz…</div>}
+        {loadFailed && <p className="error">Nie udało się wczytać zapisanej rozmowy. Odśwież stronę za chwilę.</p>}
+        {messages.at(-1)?.metadata?.niezapisana && (
+          <p className="error">Baza nie odpowiada, więc ta rozmowa się nie zapisze.</p>
+        )}
         {error && <p className="error">Coś poszło nie tak. Spróbuj ponownie.</p>}
       </div>
 
