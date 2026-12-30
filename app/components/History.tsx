@@ -33,9 +33,6 @@ export default function History({ initial, emptyText }: { initial: Conversation[
       <header>
         <h1>Historia rozmów</h1>
         <div className="header-actions">
-          <Link className="button-link" href="/czat" prefetch={false}>
-            Wróć do czatu
-          </Link>
           <Link className="button-link strong" href="/czat?nowa=1" prefetch={false}>
             Nowa rozmowa
           </Link>

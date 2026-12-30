@@ -239,11 +239,10 @@ export default function Chat({
   const [locating, setLocating] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // Adres strony wskazuje otwartą rozmowę, więc odświeżenie wczyta właśnie ją.
-  const conversationId = conversationOf(messages);
+  // Adres wraca do /czat, więc odświeżenie zawsze otwiera nową rozmowę. Poprzednia zostaje w historii.
   useEffect(() => {
-    if (conversationId) window.history.replaceState(null, "", `/czat?rozmowa=${conversationId}`);
-  }, [conversationId]);
+    window.history.replaceState(null, "", "/czat");
+  }, []);
 
   // Gdy coś trwa, blokujemy przyciski, żeby nie wysłać zlecenia dwa razy.
   const busy = status === "submitted" || status === "streaming" || generating || locating !== "";

@@ -2,20 +2,19 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { hasSession } from "@/lib/session";
-import { BOT_INTRO, BOT_NAME, IMAGE_SUGGESTIONS } from "@/lib/persona";
-import { lastConversationId, loadMessages, parseId } from "@/lib/rozmowy";
+import { BOT_NAME, IMAGE_SUGGESTIONS, botIntro } from "@/lib/persona";
+import { loadProfile } from "@/lib/profil";
+import { loadMessages, parseId } from "@/lib/rozmowy";
 import Chat from "../components/Chat";
 import Login from "../components/Login";
 
 export const metadata: Metadata = { title: "Czat podróżny" };
 
-type Search = Promise<{ rozmowa?: string | string[]; nowa?: string | string[] }>;
+type Search = Promise<{ rozmowa?: string | string[] }>;
 
-// Którą rozmowę pokazać: ?rozmowa=12 — tę z historii, ?nowa=1 — pustą, bez niczego — ostatnią.
+// Czat zaczyna się od pustej rozmowy. Wyjątek to ?rozmowa=12, czyli kliknięcie w historii.
 async function startMessages(searchParams: Search) {
-  const { rozmowa, nowa } = await searchParams;
-  if (nowa) return [];
-  const id = rozmowa ? parseId(rozmowa) : await lastConversationId();
+  const id = parseId((await searchParams).rozmowa);
   return id ? loadMessages(id) : [];
 }
 
@@ -24,15 +23,21 @@ async function Gate({ searchParams }: { searchParams: Search }) {
   await connection(); // ta część strony powstaje przy każdym wejściu, nie podczas budowania
   if (!(await hasSession())) return <Login botName={BOT_NAME} />;
 
-  const messages = await startMessages(searchParams).catch((error) => {
-    console.error("Wczytywanie rozmowy:", error);
-    return null;
-  });
+  const [messages, profile] = await Promise.all([
+    startMessages(searchParams).catch((error) => {
+      console.error("Wczytywanie rozmowy:", error);
+      return null;
+    }),
+    loadProfile().catch((error) => {
+      console.error("Wczytywanie profilu:", error);
+      return null;
+    }),
+  ]);
   return (
     <Chat
       key={crypto.randomUUID()} // każde wejście zaczyna od stanu z bazy, bez resztek poprzedniej rozmowy
       botName={BOT_NAME}
-      intro={BOT_INTRO}
+      intro={botIntro(profile?.name)}
       imageSuggestions={IMAGE_SUGGESTIONS}
       initialMessages={messages ?? []}
       loadFailed={messages === null}

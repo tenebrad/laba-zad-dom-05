@@ -97,18 +97,6 @@ export async function loadMessages(conversationId: number): Promise<UIMessage<Ag
   }));
 }
 
-// Rozmowa, w której ostatnio coś napisano.
-export async function lastConversationId(): Promise<number | null> {
-  const { data, error } = await supabase()
-    .from("messages")
-    .select("conversation_id")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  return data?.conversation_id ?? null;
-}
-
 export async function listConversations(): Promise<Conversation[]> {
   const { data, error } = await supabase()
     .from("conversations")

@@ -10,8 +10,9 @@ import { MAX_FLIGHTS } from "@/lib/zrodla";
 
 export const BOT_NAME = "Aplikacja podróżna Laba";
 
-export const BOT_INTRO =
-  "Cześć! Pomogę Ci zaplanować wyjazd. Napisz, dokąd i kiedy chcesz jechać, albo kliknij jedno z miast powyżej, a ułożę cały wyjazd.";
+// Powitanie w pustym czacie. Imię pochodzi z profilu; gdy go nie ma, zostaje samo „Cześć!”.
+export const botIntro = (name?: string | null) =>
+  `Cześć${name ? `, ${name}` : ""}! Pomogę Ci zaplanować wyjazd. Napisz, dokąd i kiedy chcesz jechać, albo kliknij jedno z miast powyżej, a ułożę cały wyjazd.`;
 
 // Główne kierunki bierzemy z puli miast, np. „wiosna: Tokio, Amsterdam…”.
 const DIRECTIONS = SEASONS.map(
